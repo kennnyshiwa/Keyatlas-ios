@@ -118,6 +118,7 @@ final class VendorDetailViewModel: @unchecked Sendable {
                     categoryId: nil,
                     profile: nil,
                     designer: nil,
+                    designerProfile: nil,
                     pricing: nil,
                     vendors: nil,
                     gallery: nil,
