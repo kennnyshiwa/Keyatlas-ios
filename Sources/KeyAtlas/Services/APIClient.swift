@@ -68,7 +68,7 @@ actor APIClient {
             return (id, authenticated ? KeychainService.load(.authToken) : nil,
                     authenticated ? KeychainService.load(.sessionCookie) : nil)
         }
-        if authenticated || path == "/api/v1/projects" || path == "/api/v1/discover/recommended" {
+        if authenticated || path == "/api/v1/projects" || path == "/api/v1/discover/recommended" || path == "/api/v1/calendar" {
             request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
             request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         }
