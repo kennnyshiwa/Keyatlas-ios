@@ -40,6 +40,7 @@ jobs:
           set -euo pipefail
           python3 Tests/DiscoveryContract/run.py "$EVIDENCE/DiscoveryContract" 2>&1 | tee "$EVIDENCE/discovery.log"
           python3 Tests/ProfileRequestContract/run.py "$EVIDENCE/ProfileRequestContract" 2>&1 | tee "$EVIDENCE/profile.log"
+          python3 Tests/CalendarContract/run.py "$EVIDENCE/CalendarContract" 2>&1 | tee "$EVIDENCE/calendar.log"
           python3 scripts/check-submission-contract.py 2>&1 | tee "$EVIDENCE/submission.log"
       - name: Generic unsigned iOS build
         shell: bash
@@ -62,7 +63,7 @@ jobs:
           print(iphones[0])
           PYTHON
           )
-          for SUITE in DiscoveryContract ProfileRequestContract; do
+          for SUITE in DiscoveryContract ProfileRequestContract CalendarContract; do
             xcodegen generate --spec "$EVIDENCE/$SUITE/project.yml"
             xcodebuild -project "$EVIDENCE/$SUITE/$SUITE.xcodeproj" -scheme "$SUITE" -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -destination-timeout 120 -derivedDataPath "$RUNNER_TEMP/$SUITE-simulator" -resultBundlePath "$EVIDENCE/$SUITE.xcresult" CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$EVIDENCE/$SUITE-simulator.log"
           done

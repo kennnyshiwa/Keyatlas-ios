@@ -14,6 +14,12 @@ struct CalendarTabView: View {
                 .pickerStyle(.segmented)
                 .padding()
 
+                if selectedTab == 0 {
+                    monthNavigation
+                        .padding(.horizontal)
+                        .padding(.bottom)
+                }
+
                 if viewModel.isLoading {
                     Spacer()
                     ProgressView("Loading calendar…")
@@ -39,90 +45,93 @@ struct CalendarTabView: View {
 
     // MARK: - Events
 
-    @ViewBuilder
+    private var monthNavigation: some View {
+        HStack {
+            Button {
+                Task { await viewModel.moveMonth(by: -1) }
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .accessibilityLabel("Previous month")
+
+            Spacer()
+            Text(viewModel.monthTitle())
+                .font(.headline)
+            Spacer()
+
+            Button {
+                Task { await viewModel.moveMonth(by: 1) }
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .accessibilityLabel("Next month")
+        }
+    }
+
     private var eventsView: some View {
-        if viewModel.events.isEmpty {
-            EmptyStateView(
-                title: "No Events",
-                message: "No calendar events found.",
-                systemImage: "calendar"
-            )
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Button {
-                            viewModel.moveMonth(by: -1)
-                        } label: {
-                            Image(systemName: "chevron.left")
-                        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                MonthGridView(
+                    calendar: CalendarViewModel.utcCalendar,
+                    month: viewModel.selectedMonth,
+                    selectedDate: $viewModel.selectedDate,
+                    hasEvents: { day in viewModel.hasEvents(on: day) }
+                )
+                .padding(.horizontal)
 
-                        Spacer()
-                        Text(viewModel.monthTitle())
-                            .font(.headline)
-                        Spacer()
-
-                        Button {
-                            viewModel.moveMonth(by: 1)
-                        } label: {
-                            Image(systemName: "chevron.right")
-                        }
-                    }
-                    .padding(.horizontal)
-
-                    MonthGridView(
-                        month: viewModel.selectedMonth,
-                        selectedDate: $viewModel.selectedDate,
-                        hasEvents: { day in viewModel.hasEvents(on: day) }
+                if viewModel.eventsForSelectedMonth.isEmpty {
+                    EmptyStateView(
+                        title: "No Events",
+                        message: "No calendar events found.",
+                        systemImage: "calendar"
                     )
-                    .padding(.horizontal)
+                }
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(viewModel.selectedDate.formatted(date: .abbreviated, time: .omitted))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(viewModel.selectedDateTitle())
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    if viewModel.eventsForSelectedDate.isEmpty {
+                        Text("No events for this date")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(viewModel.eventsForSelectedDate) { event in
+                            HStack(alignment: .top, spacing: 10) {
+                                Circle()
+                                    .fill(eventTypeColor(event.type ?? "").opacity(0.8))
+                                    .frame(width: 8, height: 8)
+                                    .padding(.top, 6)
 
-                        if viewModel.eventsForSelectedDate.isEmpty {
-                            Text("No events for this date")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(viewModel.eventsForSelectedDate) { event in
-                                HStack(alignment: .top, spacing: 10) {
-                                    Circle()
-                                        .fill(eventTypeColor(event.type ?? "").opacity(0.8))
-                                        .frame(width: 8, height: 8)
-                                        .padding(.top, 6)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(event.title)
+                                        .font(.subheadline)
+                                        .fontWeight(.medium)
 
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(event.title)
-                                            .font(.subheadline)
-                                            .fontWeight(.medium)
-
-                                        HStack(spacing: 8) {
-                                            if let type = event.type {
-                                                Text(eventTypeLabel(type))
-                                                    .font(.caption2)
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 2)
-                                                    .background(eventTypeColor(type).opacity(0.15))
-                                                    .foregroundStyle(eventTypeColor(type))
-                                                    .clipShape(Capsule())
-                                            }
-                                            if let status = event.status {
-                                                StatusBadge(status: status)
-                                            }
+                                    HStack(spacing: 8) {
+                                        if let type = event.type {
+                                            Text(eventTypeLabel(type))
+                                                .font(.caption2)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(eventTypeColor(type).opacity(0.15))
+                                                .foregroundStyle(eventTypeColor(type))
+                                                .clipShape(Capsule())
+                                        }
+                                        if let status = event.status {
+                                            StatusBadge(status: status)
                                         }
                                     }
                                 }
-                                .padding(.vertical, 4)
                             }
+                            .padding(.vertical, 4)
                         }
                     }
-                    .padding(.horizontal)
                 }
-                .padding(.vertical)
+                .padding(.horizontal)
             }
+            .padding(.vertical)
         }
     }
 
@@ -199,11 +208,10 @@ struct CalendarTabView: View {
 }
 
 private struct MonthGridView: View {
+    let calendar: Calendar
     let month: Date
     @Binding var selectedDate: Date
     let hasEvents: (Date) -> Bool
-
-    private let calendar = Calendar.current
 
     private var days: [Date?] {
         guard let monthInterval = calendar.dateInterval(of: .month, for: month),
