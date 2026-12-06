@@ -333,10 +333,10 @@ struct HTMLContentWebView: UIViewRepresentable {
         }
 
         nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.name == "contentHeight", let number = message.body as? NSNumber else { return }
-            let height = number.doubleValue
-            guard height.isFinite, height > 0 else { return }
             Task { @MainActor in
+                guard message.name == "contentHeight", let number = message.body as? NSNumber else { return }
+                let height = number.doubleValue
+                guard height.isFinite, height > 0 else { return }
                 let next = CGFloat(height)
                 guard abs(self.parent.contentHeight - next) > 0.5 else { return }
                 self.parent.contentHeight = next
