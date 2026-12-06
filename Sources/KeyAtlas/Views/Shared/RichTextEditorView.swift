@@ -197,19 +197,29 @@ struct HTMLContentWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.userContentController.add(context.coordinator, name: "contentHeight")
+        return Self.makeWebView(coordinator: context.coordinator)
+    }
+
+    static func makeWebView(coordinator: Coordinator, configuration: WKWebViewConfiguration = WKWebViewConfiguration()) -> WKWebView {
+        let config = configuration
+        config.userContentController.add(coordinator, name: "contentHeight")
+        config.userContentController.addUserScript(WKUserScript(source: heightReporter, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.bounces = false
-        webView.navigationDelegate = context.coordinator
+        webView.navigationDelegate = coordinator
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
-        let styledHTML = """
+        context.coordinator.parent = self
+        context.coordinator.load(html: html, into: webView)
+    }
+
+    static func document(html: String) -> String {
+        return """
         <!DOCTYPE html>
         <html>
         <head>
@@ -234,6 +244,7 @@ struct HTMLContentWebView: UIViewRepresentable {
             h1 { font-size: 24px; font-weight: 700; margin: 24px 0 12px 0; }
             h2 { font-size: 20px; font-weight: 700; margin: 24px 0 12px 0; }
             h3 { font-size: 17px; font-weight: 600; margin: 20px 0 8px 0; }
+            #ka-content-root { display: flow-root; }
             p { margin: 8px 0; }
             ul, ol { margin: 8px 0; padding-left: 24px; }
             li { margin: 4px 0; }
@@ -264,86 +275,71 @@ struct HTMLContentWebView: UIViewRepresentable {
             }
         </style>
         </head>
-        <body>\(html)</body>
+        <body><div id="ka-content-root">\(html)</div></body>
         </html>
         """
-        webView.loadHTMLString(styledHTML, baseURL: URL(string: "https://keyatlas.io"))
+
     }
 
+    // Installed at DOM-ready, not didFinish: slow third-party images must not
+    // keep the complete text clipped to the initial 100-point frame.
+    static let heightReporter = """
+    (() => {
+        const root = document.getElementById('ka-content-root');
+        if (!root) return;
+        let lastHeight = 0;
+        let pending = false;
+        const postHeight = () => {
+            pending = false;
+            // Measuring content, not the viewport, also allows content to shrink.
+            const height = Math.ceil(Math.max(root.scrollHeight, root.getBoundingClientRect().height));
+            if (height > 0 && height !== lastHeight) {
+                lastHeight = height;
+                window.webkit.messageHandlers.contentHeight.postMessage(height);
+            }
+        };
+        const schedule = () => {
+            if (!pending) { pending = true; requestAnimationFrame(postHeight); }
+        };
+        new ResizeObserver(schedule).observe(root);
+        window.addEventListener('resize', schedule);
+        root.addEventListener('load', schedule, true);
+        root.addEventListener('error', schedule, true);
+        root.addEventListener('toggle', schedule, true);
+        // Defer images below the viewport; the first height report exposes text
+        // immediately and later image/expand events resize without navigation.
+        root.querySelectorAll('img').forEach((img, index) => {
+            img.decoding = 'async';
+            if (index > 0) img.loading = 'lazy';
+        });
+        postHeight();
+    })();
+    """
+
+    @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
-        let parent: HTMLContentWebView
+        var parent: HTMLContentWebView
+        private(set) var loadedHTML: String?
+        private(set) var loadCount = 0
         init(parent: HTMLContentWebView) { self.parent = parent }
 
-        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.name == "contentHeight" else { return }
-
-            let rawHeight: CGFloat?
-            switch message.body {
-            case let number as NSNumber:
-                rawHeight = CGFloat(truncating: number)
-            case let doubleValue as Double:
-                rawHeight = CGFloat(doubleValue)
-            case let intValue as Int:
-                rawHeight = CGFloat(intValue)
-            default:
-                rawHeight = nil
-            }
-
-            guard let rawHeight, rawHeight > 0 else { return }
-            DispatchQueue.main.async {
-                self.parent.contentHeight = rawHeight
-            }
+        func load(html: String, into webView: WKWebView) {
+            // A height update re-enters updateUIView. Reload only new content,
+            // otherwise every image/resize notification starts the page again.
+            guard loadedHTML != html else { return }
+            loadedHTML = html
+            loadCount += 1
+            webView.loadHTMLString(HTMLContentWebView.document(html: html), baseURL: URL(string: "https://keyatlas.io"))
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            let installReporter = """
-            (function() {
-                const postHeight = () => {
-                    const body = document.body;
-                    const doc = document.documentElement;
-                    const height = Math.max(
-                        body ? body.scrollHeight : 0,
-                        doc ? doc.scrollHeight : 0,
-                        body ? body.offsetHeight : 0,
-                        doc ? doc.offsetHeight : 0
-                    );
-                    window.webkit.messageHandlers.contentHeight.postMessage(height);
-                };
-
-                postHeight();
-                requestAnimationFrame(postHeight);
-                setTimeout(postHeight, 100);
-                setTimeout(postHeight, 400);
-                setTimeout(postHeight, 1000);
-
-                if (window.__kaHeightObserver) {
-                    window.__kaHeightObserver.disconnect();
-                }
-
-                const observer = new ResizeObserver(postHeight);
-                observer.observe(document.body);
-                window.__kaHeightObserver = observer;
-
-                document.querySelectorAll("img").forEach((img) => {
-                    if (img.complete) return;
-                    img.addEventListener("load", postHeight, { once: true });
-                    img.addEventListener("error", postHeight, { once: true });
-                });
-            })();
-            """
-
-            webView.evaluateJavaScript(installReporter) { [weak self] _, _ in
-                webView.evaluateJavaScript("Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)") { result, _ in
-                    if let height = result as? CGFloat, height > 0 {
-                        DispatchQueue.main.async {
-                            self?.parent.contentHeight = height
-                        }
-                    } else if let height = result as? NSNumber {
-                        DispatchQueue.main.async {
-                            self?.parent.contentHeight = CGFloat(truncating: height)
-                        }
-                    }
-                }
+        nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.name == "contentHeight", let number = message.body as? NSNumber else { return }
+            let height = number.doubleValue
+            guard height.isFinite, height > 0 else { return }
+            Task { @MainActor in
+                let next = CGFloat(height)
+                guard abs(self.parent.contentHeight - next) > 0.5 else { return }
+                self.parent.contentHeight = next
             }
         }
     }
