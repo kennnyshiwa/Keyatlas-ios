@@ -245,6 +245,7 @@ struct HTMLContentWebView: UIViewRepresentable {
             h2 { font-size: 20px; font-weight: 700; margin: 24px 0 12px 0; }
             h3 { font-size: 17px; font-weight: 600; margin: 20px 0 8px 0; }
             #ka-content-root { display: flow-root; }
+            #ka-content-root :is(div, figure, img, iframe, video) { max-width: 100% !important; }
             p { margin: 8px 0; }
             ul, ol { margin: 8px 0; padding-left: 24px; }
             li { margin: 4px 0; }

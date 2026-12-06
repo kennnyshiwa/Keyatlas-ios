@@ -51,6 +51,16 @@ final class HTMLContentTests: XCTestCase {
         XCTAssertLessThan(height, 100, "Changing to shorter content must shrink the frame")
         let textBottom = try await view.evaluateJavaScript("document.querySelector('p').getBoundingClientRect().bottom") as! Double
         XCTAssertLessThanOrEqual(textBottom, Double(height), "Reported height must contain the last paragraph including collapsed margins")
+        let wideHTML = "<div style='width:480px'>" + String(repeating: "https://example.com/long-unbroken-url", count: 8) + "</div>"
+        coordinator.load(html: wideHTML, into: view)
+        for _ in 0..<100 {
+            if (try? await view.evaluateJavaScript("document.body.innerText.includes('long-unbroken-url')")) as? Bool == true { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let wideContentLoaded = try await view.evaluateJavaScript("document.body.innerText.includes('long-unbroken-url')") as! Bool
+        XCTAssertTrue(wideContentLoaded, "Width must be measured on the new fixed-width content, not the previous document")
+        let documentWidth = try await view.evaluateJavaScript("document.documentElement.scrollWidth") as! Double
+        XCTAssertLessThanOrEqual(documentWidth, 390, "Imported fixed-width wrappers and long URLs must fit the viewport")
         view.stopLoading()
         window.isHidden = true
     }
